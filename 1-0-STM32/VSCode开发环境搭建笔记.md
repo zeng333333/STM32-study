@@ -1,7 +1,8 @@
 # STM32 VSCode 开发环境搭建笔记
 
 **芯片**：STM32F103C8T6（Cortex-M3 · 中容量）
-**工程**：标准外设库工程（原为 Keil MDK 工程）→ 迁移到 **VSCode + GCC**
+**适用范围**：本仓库所有 STM32F103 系列工程
+**构建**：标准外设库工程（原为 Keil MDK 工程）→ 迁移到 **VSCode + GCC**
 
 ---
 
@@ -11,7 +12,7 @@
 你的 C 代码
     │
     ▼  ① 编译器 gcc（ARM 工具链）
-build/LED_water.elf   ← 编译产物（机器码 + 调试信息）
+build/<工程名>.elf   ← 编译产物（机器码 + 调试信息）
     │
     ▼  ② 烧录工具 OpenOCD  +  硬件 ST-Link 下载器
 STM32 内部 Flash（0x08000000）
@@ -95,20 +96,20 @@ make        # 编译
 make clean  # 清理
 ```
 
-**编译结果：**
+**编译结果示例**（各工程 text/data/bss 大小不同）：
 ```
 text   data    bss   dec   hex
-1268     8   2080  3356  d1c   build/LED_water.elf
+1268     8   2080  3356  d1c   build/<工程名>.elf
 ```
-**验证产物正确：**
-- 入口地址 `0x08000441`（在 Flash 内）
-- 向量表首项 `0x20005000`（RAM 顶端 = 栈顶）+ `0x08000441`（Reset_Handler）
+**验证产物正确**：
+- 入口地址在 Flash 内（`0x08000xxx`）
+- 向量表首项 = RAM 顶端栈顶地址 + Reset_Handler 入口地址
 
 ---
 
 ## 3. 把编译流程写进 VSCode
 
-工程下 `.vscode/` 里的文件：
+每个工程下 `.vscode/` 里的文件：
 
 | 文件 | 作用 |
 |------|------|
@@ -126,13 +127,13 @@ text   data    bss   dec   hex
 
 ## 4. 得到 .elf 文件
 
-- 产物路径：`build/LED_water.elf`
-- 同目录还有：`LED_water.hex`（Intel HEX）、`LED_water.bin`（纯二进制）
+- 产物路径：`build/<工程名>.elf`
+- 同目录还有：`<工程名>.hex`（Intel HEX）、`<工程名>.bin`（纯二进制）
 - **.elf 是"带调试信息 + 符号"的完整可执行文件**，烧录和调试都用它
 
 ---
 
-## 5. 后续：OpenOCD 把 .elf 烧进 Flash（未安装，待做）
+## 5. 后续：OpenOCD 把 .elf 烧进 Flash
 
 **原理**：OpenOCD（软件，电脑上）驱动 ST-Link（硬件下载器），通过 SWD 四线把 `.elf` 写进芯片 Flash。
 
@@ -152,3 +153,4 @@ text   data    bss   dec   hex
 - **macOS 不可变锁（uchg）**：`Start/`、`Library/` 里的厂商文件大多带锁，`chflags nouchg <文件>` 可解除；重新加锁 `chflags uchg <文件>`
 - **国内下载工具链**：ARM 官网直连慢，华为云镜像路径不对时用官网 + `curl -C -` 续传
 - **core_cm3.c 的 `=&r` 修复**：换成新工程时每个工程都要同样处理一次
+- **新建工程迁移清单**：拷贝 Makefile、ld 脚本、`.vscode/` 配置到新工程根目录，调整 Makefile 里的源文件列表和目标名即可

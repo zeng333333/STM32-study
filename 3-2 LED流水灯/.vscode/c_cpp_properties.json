@@ -12,9 +12,15 @@
                 "USE_STDPERIPH_DRIVER",
                 "STM32F10X_MD"
             ],
-            "compilerPath": "/Users/gdlocal/arm-gnu-toolchain/arm-gnu-toolchain-13.3.rel1-darwin-x86_64-arm-none-eabi/bin/arm-none-eabi-gcc",
+            "mac": {
+                "compilerPath": "/Users/gdlocal/arm-gnu-toolchain/arm-gnu-toolchain-13.3.rel1-darwin-x86_64-arm-none-eabi/bin/arm-none-eabi-gcc",
+                "intelliSenseMode": "gcc-arm"
+            },
+            "windows": {
+                "compilerPath": "C:/Program Files (x86)/GNU Arm Embedded Toolchain/13.3/bin/arm-none-eabi-gcc.exe",
+                "intelliSenseMode": "gcc-arm"
+            },
             "cStandard": "c11",
-            "intelliSenseMode": "gcc-arm",
             "compileCommands": ""
         }
     ],
