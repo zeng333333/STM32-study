@@ -1,0 +1,43 @@
+# === 已有规则 ===
+dist/
+build/
+data.json
+pic/
+app.log
+mix8/mix/
+*.pyc
+rpc_7/
+error.log/
+soft_copyright/
+.trae/
+.workbuddy/
+.venv/
+Objects/
+*.pptx
+
+# === Keil MDK - 用户本地偏好（不同人不同机器，不能提交） ===
+*.uvoptx
+*.uvguix.*
+
+# === Keil MDK - 构建输出目录 ===
+Listings/
+Output/
+
+# === 编译器中间/产物（兜底，即使 build/ Objects/ 被绕过也能覆盖） ===
+*.o
+*.obj
+*.elf
+*.axf
+*.bin
+*.hex
+*.map
+*.d
+*.su
+*.crf
+*.iex
+
+# === Python ===
+__pycache__/
+
+# === macOS ===
+.DS_Store

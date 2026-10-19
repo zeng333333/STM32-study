@@ -1,0 +1,8 @@
+{
+    "recommendations": [
+        "marus25.cortex-debug",
+        "ms-vscode.cpptools",
+        "dan-c-underwood.arm",
+        "webfreak.debug"
+    ]
+}

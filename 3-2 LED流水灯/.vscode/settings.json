@@ -1,0 +1,7 @@
+{
+    "files.associations": {
+        "*.s": "asm"
+    },
+    "cortex-debug.openocdPath": "/usr/local/bin/openocd",
+    "C_Cpp.default.configurationProvider": "ms-vscode.cpptools"
+}
