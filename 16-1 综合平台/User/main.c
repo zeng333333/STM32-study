@@ -40,7 +40,8 @@ static uint8_t MPU_Present;             // 1 = 检测到 MPU6050，0 = 未接
 static uint8_t W25Q_Present;            // 1 = 检测到 W25Q64，0 = 未接
 static const char *ResetSrc;            // 本次复位的来源，开机时抓一次
 static int16_t EncDelta;                // 最近一次编码器计数增量
-static int16_t TargetSpeed;             // 闭环目标速度（计数/秒），0 表示开环
+static int16_t KnobValue;               // 旋钮当前值（舵机角度或电机占空比）
+static uint8_t KnobTarget;              // 旋钮控制对象：0=关闭 1=舵机 2=电机
 static uint8_t W25Q_MID;                // 最近一次读到的厂商 ID
 static uint16_t W25Q_DID;               // 最近一次读到的设备 ID
 
@@ -219,8 +220,10 @@ static void PrintHelp(void)
 	Serial_SendString("  motor n          PA2 PWM, n = -100~100\r\n");
 	Serial_SendString("  servo n          PB6 servo, n = 0~180\r\n");
 	Serial_SendString("  enc              read encoder delta (PB4/PB5)\r\n");
-	Serial_SendString("  speed n          closed loop target (counts/s)\r\n");
+	Serial_SendString("  knob n           knob -> 0:off 1:servo 2:motor\r\n");
 	Serial_SendString("  pwmi / encmode   switch TIM3 to PWM input / back\r\n");
+	Serial_SendString("  din              PB4/PB5 level + TIM3 CNT + CCR3\r\n");
+	Serial_SendString("  dinp             pull-down test on PB4/PB5\r\n");
 	Serial_SendString("  spi    / @SPI    raw W25Q64 ID + first 8 bytes\r\n");
 	Serial_Printf("Sleep level: %u\r\n", (unsigned int)SleepLevel);
 }
@@ -338,25 +341,73 @@ static void HandleCommand(char *Line)
 	else if (IsCommand(Line, "motor"))
 	{
 		int16_t v = ParseSignedArg(Line, 0);
-		TargetSpeed = 0;						//手动给 PWM 时退出闭环
+		KnobTarget = 0;							//手动给 PWM 时退出旋钮控制
 		Motor_SetSpeed(v);
 		Serial_Printf("OK MOTOR=%d\r\n", (int)v);
 	}
 	else if (IsCommand(Line, "servo"))
 	{
 		uint8_t a = (uint8_t)ParseNumberArg(Line, 0);
+		KnobTarget = 0;							//手动给角度时退出旋钮控制
 		Servo_SetAngle(a);
 		Serial_Printf("OK SERVO=%u\r\n", (unsigned int)Servo_GetAngle());
+	}
+	else if (IsCommand(Line, "din"))
+	{
+		Serial_Printf("DIN B4=%u B5=%u A4=%u A5=%u A6=%u A7=%u\r\n",
+		              (unsigned int)GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_4),
+		              (unsigned int)GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_5),
+		              (unsigned int)GPIO_ReadInputDataBit(GPIOA, GPIO_Pin_4),
+		              (unsigned int)GPIO_ReadInputDataBit(GPIOA, GPIO_Pin_5),
+		              (unsigned int)GPIO_ReadInputDataBit(GPIOA, GPIO_Pin_6),
+		              (unsigned int)GPIO_ReadInputDataBit(GPIOA, GPIO_Pin_7));
+		Serial_Printf("    CNT=%u CCR3=%u IN1=%u IN2=%u MAPR=%08X\r\n",
+		              (unsigned int)TIM_GetCounter(TIM3),
+		              (unsigned int)TIM_GetCapture3(TIM2),
+		              (unsigned int)GPIO_ReadOutputDataBit(GPIOA, GPIO_Pin_3),
+		              (unsigned int)GPIO_ReadOutputDataBit(GPIOB, GPIO_Pin_1),
+		              (unsigned int)AFIO->MAPR);
+		Serial_Printf("    T4 CR1=%04X CCER=%04X CNT=%u CCR1=%u\r\n",
+		              (unsigned int)TIM4->CR1, (unsigned int)TIM4->CCER,
+		              (unsigned int)TIM4->CNT, (unsigned int)TIM4->CCR1);
+	}
+	else if (IsCommand(Line, "dinp"))
+	{
+		GPIO_InitTypeDef GPIO_InitStructure;
+		unsigned int d4, d5;
+
+		GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPD;
+		GPIO_InitStructure.GPIO_Pin = GPIO_Pin_4 | GPIO_Pin_5;
+		GPIO_InitStructure.GPIO_Speed = GPIO_Speed_50MHz;
+		GPIO_Init(GPIOB, &GPIO_InitStructure);
+		Delay_ms(5);
+		d4 = (unsigned int)GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_4);
+		d5 = (unsigned int)GPIO_ReadInputDataBit(GPIOB, GPIO_Pin_5);
+
+		GPIO_InitStructure.GPIO_Mode = GPIO_Mode_IPU;
+		GPIO_Init(GPIOB, &GPIO_InitStructure);
+
+		Serial_Printf("DINP pulldown B4=%u B5=%u  (0=floating/no signal, 1=driven high)\r\n", d4, d5);
 	}
 	else if (IsCommand(Line, "enc"))
 	{
 		EncDelta = Encoder_Get();
 		Serial_Printf("ENC delta=%d\r\n", (int)EncDelta);
 	}
-	else if (IsCommand(Line, "speed"))
+	else if (IsCommand(Line, "knob"))
 	{
-		TargetSpeed = ParseSignedArg(Line, 0);
-		Serial_Printf("OK SPEED=%d (0 = open loop)\r\n", (int)TargetSpeed);
+		uint8_t t = (uint8_t)ParseNumberArg(Line, KnobTarget);
+
+		if (t > 2) t = 0;
+		KnobTarget = t;
+		if (t != 0)
+		{
+			Encoder_Init();						//确保 TIM3 处于编码器模式（可能刚做过 pwmi 测试）
+		}
+		if (t == 1) KnobValue = Servo_GetAngle();
+		if (t == 2) KnobValue = Motor_GetSpeed();
+		Encoder_Get();							//丢掉切换瞬间的残留计数
+		Serial_Printf("OK KNOB=%u VAL=%d\r\n", (unsigned int)t, (int)KnobValue);
 	}
 	else if (IsCommand(Line, "pwmi"))
 	{
@@ -464,7 +515,8 @@ static void UpdateDynamic(void)
 		OLED_ShowSignedNum(2, 5, Motor_GetSpeed(), 4);
 		OLED_ShowNum(2, 14, Servo_GetAngle(), 3);
 		OLED_ShowSignedNum(3, 5, EncDelta, 5);
-		OLED_ShowSignedNum(4, 5, TargetSpeed, 4);
+		OLED_ShowSignedNum(4, 6, KnobValue, 4);
+		OLED_ShowString(4, 11, KnobTarget == 1 ? "SRV" : (KnobTarget == 2 ? "MOT" : "OFF"));
 	}
 }
 
@@ -845,7 +897,7 @@ static void DrawPage(void)
 			OLED_ShowString(2, 1, "MOT:");
 			OLED_ShowString(2, 10, "SRV:");
 			OLED_ShowString(3, 1, "ENC:");
-			OLED_ShowString(4, 1, "SPD:");
+			OLED_ShowString(4, 1, "KNOB:");
 			break;
 	}
 
@@ -890,7 +942,7 @@ int main(void)
 
 	W25Q64_Init();						//PA4~PA7 硬件 SPI1
 	W25Q64_ReadID(&W25Q_MID, &W25Q_DID);
-	W25Q_Present = (W25Q_MID == 0xEF) ? 1 : 0;			//Winbond 厂商 ID
+	W25Q_Present = ((W25Q_MID == 0xEF) || (W25Q_DID == 0x4017)) ? 1 : 0;	//厂商ID或设备ID任一匹配即在位
 	if (W25Q_Present)
 	{
 		Logger_Init();					//恢复写指针并扫描当前扇区
@@ -976,14 +1028,25 @@ int main(void)
 				AlarmTick = 0;
 			}
 
-			/*速度闭环：每 200ms 读一次编码器，用简单 P 控制逼近目标计数/秒*/
-			if (TargetSpeed != 0)
+			/*旋钮输入：每 200ms 读一次增量，累加后直接驱动舵机角度或电机占空比*/
 			{
-				int16_t Cur = (int16_t)(Encoder_Get() * 5);		//200ms 的增量折算成每秒
-				int16_t Err = (int16_t)(TargetSpeed - Cur);
-				int16_t Pwm = (int16_t)(Motor_GetSpeed() + Err / 8);
-				EncDelta = Cur;
-				Motor_SetSpeed(Pwm);
+				int16_t d = Encoder_Get();
+
+				EncDelta = d;
+				if (KnobTarget == 1)
+				{
+					KnobValue = (int16_t)(KnobValue + d * 5);
+					if (KnobValue < 0)   KnobValue = 0;
+					if (KnobValue > 180) KnobValue = 180;
+					Servo_SetAngle((uint8_t)KnobValue);
+				}
+				else if (KnobTarget == 2)
+				{
+					KnobValue = (int16_t)(KnobValue + d * 5);
+					if (KnobValue < -100) KnobValue = -100;
+					if (KnobValue > 100)  KnobValue = 100;
+					Motor_SetSpeed(KnobValue);
+				}
 			}
 
 			/*状态灯每 1s 翻转一次，指示主循环仍在运行*/
